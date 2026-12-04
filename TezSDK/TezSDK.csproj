@@ -21,4 +21,10 @@
     </None>
   </ItemGroup>
 
+  <PropertyGroup>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageTags>tez;realtime;multiplayer;networking;udp;websocket</PackageTags>
+    <RepositoryUrl>https://github.com/Cloudfort-Tech/dotnet-tez</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
 </Project>

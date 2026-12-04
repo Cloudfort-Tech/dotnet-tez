@@ -1,6 +1,6 @@
 # TezSDK
 
-.NET client SDK for the [Tez](https://cloudfort.ir/services/tez) realtime UDP engine. Pure managed C# — no native dependencies, no FFI. Works on .NET 10+ across Windows, macOS, Linux, iOS, Android, and any platform supporting .NET.
+.NET client SDK for the [Tez](https://cloudfort.ir/services/tez) realtime engine over UDP or a WebSocket tunnel. Pure managed C# — no native dependencies, no FFI. Works on .NET 10+ across Windows, macOS, Linux, iOS, Android, and any platform supporting .NET.
 
 ## Features
 
@@ -8,20 +8,20 @@
 - **State machine driver** — handshake, heartbeat, reconnect with exponential backoff, cluster redirect
 - **Ack tracking** — cumulative bitmask acks for the reliable channel
 - **World mirror** — local snapshot of all players from state deltas
-- **Built-in UDP transport** — background IO thread, event queue for main-thread polling
+- **Pluggable transports** — built-in UDP (background IO thread) and a WebSocket tunnel (TezBridge) transport, switchable with one config field; event queue for main-thread polling
 - **2D + 3D support** — position, velocity, facing, 3D position, 3D velocity, quaternion rotation, scale
 
 ## Quick Start
 
-### 1. Add the project reference
+### 1. Add the package
 
-In your `.csproj`:
+From NuGet:
 
-```xml
-<ItemGroup>
-  <ProjectReference Include="..\TezSDK\TezSDK.csproj" />
-</ItemGroup>
+```sh
+dotnet add package TezSDK
 ```
+
+(or reference the sources: `<ProjectReference Include="..\TezSDK\TezSDK.csproj" />`)
 
 ### 2. Connect to a server
 
@@ -183,6 +183,30 @@ var client = TezClient.Connect("127.0.0.1:9000", cfg);
 | `Heartbeat` | 2s | Ping interval while connected |
 | `ReconnectMax` | 8s | Backoff cap for reconnect attempts |
 | `MaxRedirects` | 4 | Max cluster redirect hops |
+| `Protocol` | `TezProtocol.Udp` | Realtime transport: raw UDP or WebSocket tunnel (see below) |
+| `WsUrl` | `wss://tez.cloudfort.ir/tez` | TezBridge tunnel endpoint when `Protocol` is `WebSocket` |
+
+## UDP ↔ TCP protocol switch
+
+One field moves the same binary protocol between raw UDP (default,
+fastest; needs UDP reachability to the engine's `9000`) and a WebSocket
+tunnel over TCP through a `TezBridge` (one binary WS message = one raw
+Tez datagram). Use TCP on restrictive networks; the JS/TS, Unity and
+Unreal SDKs honor the identical tunnel contract.
+
+```csharp
+var cfg = new TezConfig
+{
+    Protocol = TezProtocol.WebSocket,
+    WsUrl = "wss://tez.cloudfort.ir/tez",
+};
+var client = TezClient.Connect("tez.cloudfort.ir:9000", cfg, room: "arena-1");
+```
+
+While connected over the tunnel, cluster `RoomRedirect` hops are followed
+through the bridge's `tez:repoint` control channel — no code change
+needed. A fully custom transport can be injected with the
+`TezClient.Connect(addr, ITezTransport, ...)` overload.
 
 ## Events Reference
 
