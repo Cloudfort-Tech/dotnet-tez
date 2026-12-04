@@ -1,0 +1,151 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:tez="clr-namespace:TezApp"
+             x:Class="TezApp.MainPage"
+             Title="Tez Client">
+
+    <ScrollView>
+        <VerticalStackLayout
+            Padding="20,20"
+            Spacing="16">
+
+            <!-- Connection Section -->
+            <Border StrokeShape="RoundRectangle 12" Background="{AppThemeBinding Light=#F8F9FA, Dark=#1E1E2E}" Padding="16">
+                <VerticalStackLayout Spacing="12">
+                    <Label Text="Connection" FontAttributes="Bold" FontSize="18"/>
+
+                    <HorizontalStackLayout Spacing="8">
+                        <Entry x:Name="ServerEntry"
+                               Placeholder="host:port"
+                               Text="127.0.0.1:9000"
+                               WidthRequest="200"/>
+                        <Entry x:Name="RoomEntry"
+                               Placeholder="Room"
+                               Text="lobby"
+                               WidthRequest="120"/>
+                    </HorizontalStackLayout>
+
+                    <HorizontalStackLayout Spacing="8">
+                        <Button x:Name="ConnectBtn"
+                                Text="Connect"
+                                Clicked="OnConnectClicked"
+                                HorizontalOptions="Start"/>
+                        <Button x:Name="DisconnectBtn"
+                                Text="Disconnect"
+                                Clicked="OnDisconnectClicked"
+                                IsEnabled="False"
+                                HorizontalOptions="Start"/>
+                    </HorizontalStackLayout>
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Status Section -->
+            <Border StrokeShape="RoundRectangle 12" Background="{AppThemeBinding Light=#E8F5E9, Dark=#1A2E1A}" Padding="16">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="Status" FontAttributes="Bold" FontSize="18"/>
+                    <Label x:Name="StatusLabel" Text="Disconnected" TextColor="Gray"/>
+                    <Label x:Name="PeerIdLabel" Text="Peer: —" IsVisible="False"/>
+                    <Label x:Name="RttLabel" Text="RTT: —" IsVisible="False"/>
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- World Mirror Section -->
+            <Border StrokeShape="RoundRectangle 12" Background="{AppThemeBinding Light=#E3F2FD, Dark=#1A1A2E}" Padding="16">
+                <VerticalStackLayout Spacing="8">
+                    <HorizontalStackLayout Spacing="8">
+                        <Label Text="World Mirror" FontAttributes="Bold" FontSize="18" VerticalOptions="Center"/>
+                        <Label x:Name="PlayerCountLabel" Text="0 players" TextColor="Gray" VerticalOptions="Center"/>
+                    </HorizontalStackLayout>
+                    <CollectionView x:Name="PlayersList" HeightRequest="160">
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ColumnDefinitions="80,*,*" Padding="4,2">
+                                    <Label Text="{Binding Peer}" FontAttributes="Bold"/>
+                                    <Label Text="{Binding Position}" Grid.Column="1"/>
+                                    <Label Text="{Binding Facing}" Grid.Column="2" TextColor="Gray"/>
+                                </Grid>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Send Section -->
+            <Border StrokeShape="RoundRectangle 12" Background="{AppThemeBinding Light=#FFF3E0, Dark=#2E1A1A}" Padding="16">
+                <VerticalStackLayout Spacing="12">
+                    <Label Text="Send" FontAttributes="Bold" FontSize="18"/>
+
+                    <Entry x:Name="ChatEntry"
+                           Placeholder="Chat message..."/>
+
+                    <HorizontalStackLayout Spacing="8">
+                        <Button Text="Send Chat"
+                                Clicked="OnSendChatClicked"
+                                x:Name="SendChatBtn"
+                                IsEnabled="False"/>
+                        <Button Text="Send Action"
+                                Clicked="OnSendActionClicked"
+                                x:Name="SendActionBtn"
+                                IsEnabled="False"/>
+                    </HorizontalStackLayout>
+
+                    <!-- WASD Movement controls (press-and-hold) -->
+                    <Label Text="WASD Movement (hold to move)" FontSize="14" TextColor="Gray"/>
+                    <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" RowSpacing="8" ColumnSpacing="8"
+                          HorizontalOptions="Center">
+                        <!-- W / Forward -->
+                        <Border x:Name="MoveFwdBtn" Grid.Row="0" Grid.Column="1"
+                                StrokeShape="RoundRectangle 8"
+                                Background="{AppThemeBinding Light=#DEE2E6, Dark=#3A3A4A}"
+                                Padding="16,12" HorizontalOptions="Center" MinimumWidthRequest="80"
+                                Stroke="{AppThemeBinding Light=#ADB5BD, Dark=#555}">
+                            <Label Text="W" FontAttributes="Bold" FontSize="20" HorizontalTextAlignment="Center"/>
+                        </Border>
+                        <!-- A / Left -->
+                        <Border x:Name="MoveLeftBtn" Grid.Row="1" Grid.Column="0"
+                                StrokeShape="RoundRectangle 8"
+                                Background="{AppThemeBinding Light=#DEE2E6, Dark=#3A3A4A}"
+                                Padding="16,12" HorizontalOptions="Center" MinimumWidthRequest="80"
+                                Stroke="{AppThemeBinding Light=#ADB5BD, Dark=#555}">
+                            <Label Text="A" FontAttributes="Bold" FontSize="20" HorizontalTextAlignment="Center"/>
+                        </Border>
+                        <!-- S / Back -->
+                        <Border x:Name="MoveBackBtn" Grid.Row="1" Grid.Column="1"
+                                StrokeShape="RoundRectangle 8"
+                                Background="{AppThemeBinding Light=#DEE2E6, Dark=#3A3A4A}"
+                                Padding="16,12" HorizontalOptions="Center" MinimumWidthRequest="80"
+                                Stroke="{AppThemeBinding Light=#ADB5BD, Dark=#555}">
+                            <Label Text="S" FontAttributes="Bold" FontSize="20" HorizontalTextAlignment="Center"/>
+                        </Border>
+                        <!-- D / Right -->
+                        <Border x:Name="MoveRightBtn" Grid.Row="1" Grid.Column="2"
+                                StrokeShape="RoundRectangle 8"
+                                Background="{AppThemeBinding Light=#DEE2E6, Dark=#3A3A4A}"
+                                Padding="16,12" HorizontalOptions="Center" MinimumWidthRequest="80"
+                                Stroke="{AppThemeBinding Light=#ADB5BD, Dark=#555}">
+                            <Label Text="D" FontAttributes="Bold" FontSize="20" HorizontalTextAlignment="Center"/>
+                        </Border>
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Event Log -->
+            <Border StrokeShape="RoundRectangle 12" Background="{AppThemeBinding Light=#F3E5F5, Dark=#2E1A2E}" Padding="16">
+                <VerticalStackLayout Spacing="8">
+                    <HorizontalStackLayout Spacing="8">
+                        <Label Text="Event Log" FontAttributes="Bold" FontSize="18" VerticalOptions="Center"/>
+                        <Button Text="Clear" Clicked="OnClearLog" FontSize="12" HeightRequest="32" Padding="12,0" VerticalOptions="Center"/>
+                    </HorizontalStackLayout>
+                    <Editor x:Name="LogEditor"
+                            IsReadOnly="True"
+                            HeightRequest="150"
+                            FontSize="12"
+                            BackgroundColor="Transparent"/>
+                </VerticalStackLayout>
+            </Border>
+
+        </VerticalStackLayout>
+    </ScrollView>
+
+</ContentPage>

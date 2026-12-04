@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="TezSDK/TezSDK.csproj" />
+  <Project Path="TezApp/TezApp.csproj" />
+</Solution>
