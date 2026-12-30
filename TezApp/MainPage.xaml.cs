@@ -108,7 +108,7 @@ namespace TezApp
                 ConnectBtn.IsEnabled = false;
                 DisconnectBtn.IsEnabled = true;
 
-                // Start polling for events and world updates
+                // Start polling for world updates (events arrive via OnEvent)
                 StartPolling();
             }
             catch (Exception ex)
@@ -167,6 +167,10 @@ namespace TezApp
                     case ClientEvent.RoomJoined r:
                         Log($"Joined room {r.Room}");
                         SetSendEnabled(true);
+                        break;
+
+                    case ClientEvent.JoinFailed jf:
+                        Log($"Could not join room {jf.Room} (full or unreachable)");
                         break;
 
                     case ClientEvent.Redirected rd:
@@ -244,9 +248,6 @@ namespace TezApp
         {
             if (_client == null) return;
 
-            // Drain any remaining events
-            _client.PollEvents();
-
             // Only rebuild the player list when the world actually changed
             UpdateWorldMirror();
         }
@@ -255,8 +256,9 @@ namespace TezApp
         {
             if (_client == null) return;
 
-            var world = _client.World;
+            // Version first: a change in between is then picked up next tick.
             var version = _client.WorldVersion;
+            var world = _client.World;
 
             // Skip update if nothing changed since last tick
             if (version == _lastWorldVersion) return;
@@ -282,7 +284,15 @@ namespace TezApp
             var text = ChatEntry.Text?.Trim();
             if (!string.IsNullOrEmpty(text) && _client?.IsConnected == true)
             {
-                _client.SendChat(text);
+                try
+                {
+                    _client.SendChat(text);
+                }
+                catch (ArgumentException ex) // longer than one datagram
+                {
+                    Log($"ERROR: {ex.Message}");
+                    return;
+                }
                 Log($"Sent chat: {text}");
                 ChatEntry.Text = "";
             }

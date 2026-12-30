@@ -37,7 +37,8 @@ var client = TezClient.Connect("127.0.0.1:9000", room: "lobby");
 Subscribe to the `OnEvent` callback (fires from the IO thread) or poll from your game loop:
 
 ```csharp
-// Option A: callback (runs on IO thread — dispatch to main thread if needed)
+// Option A: callback (runs on IO thread — dispatch to main thread if needed).
+// While it is set, PollEvents() returns nothing.
 client.OnEvent = ev =>
 {
     switch (ev)
@@ -84,14 +85,17 @@ client.SendInput(vx: 1.0f, vy: 0.5f, facing: 1.57f);
 // Reliable action (target 0 = broadcast to room)
 client.SendAction(kind: 1);
 
-// Reliable chat message
+// Reliable chat message (max Protocol.MaxChatBytes UTF-8 bytes, else ArgumentException)
 client.SendChat("Hello from .NET!");
 
-// Reliable custom event (max 256 bytes payload)
+// Reliable custom event (max Protocol.MaxCustomBytes bytes, else ArgumentException;
+// stay within 256 bytes if Unreal clients share the room)
 client.SendCustom(kind: 7, data: [0x01, 0x02, 0x03]);
 ```
 
 ### 5. Read the world mirror
+
+`World` returns a copy, safe to enumerate from any thread.
 
 ```csharp
 foreach (var (peer, state) in client.World)
@@ -117,6 +121,10 @@ client.JoinRoom("arena-2");
 client.LeaveRoom();
 ```
 
+A join is answered by `RoomJoined`. The server silently rejects a full room,
+so after `JoinAttempts` unanswered requests the client raises `JoinFailed` and
+stays connected (in its previous room, if it had one).
+
 ## Connection Lifecycle
 
 The client goes through these phases (`ClientPhase` enum):
@@ -132,7 +140,7 @@ The client goes through these phases (`ClientPhase` enum):
 
 ### Automatic Reconnection
 
-When the server stops responding (idle timeout, default 10s), the client automatically enters `Reconnecting` with exponential backoff (400ms → 800ms → 1.6s → ... capped at 8s). The remembered room is re-joined automatically on recovery.
+When the server stops responding (idle timeout, default 10s), the client automatically enters `Reconnecting` with exponential backoff (400ms → 800ms → 1.6s → ... capped at 8s). The remembered room is re-joined automatically on recovery. A socket or tunnel that fails, including the very first connect, is reopened the same way and reported as `Disconnected` (`TransportError`).
 
 ### Cluster Redirects
 
@@ -182,7 +190,11 @@ var client = TezClient.Connect("127.0.0.1:9000", cfg);
 | `IdleTimeout` | 10s | No server traffic → connection lost |
 | `Heartbeat` | 2s | Ping interval while connected |
 | `ReconnectMax` | 8s | Backoff cap for reconnect attempts |
-| `MaxRedirects` | 4 | Max cluster redirect hops |
+| `MaxRedirects` | 4 | Max cluster redirect hops before a room is joined |
+| `JoinTimeout` | 5s | Wait for `RoomJoined` before asking again |
+| `JoinAttempts` | 3 | Join requests before `JoinFailed` |
+| `RetransmitInterval` | 200ms | Resend interval for unacked reliable messages |
+| `MaxRetransmits` | 8 | Resends before a reliable message is dropped |
 | `Protocol` | `TezProtocol.Udp` | Realtime transport: raw UDP or WebSocket tunnel (see below) |
 | `WsUrl` | `wss://tez.cloudfort.ir/tez` | TezBridge tunnel endpoint when `Protocol` is `WebSocket` |
 
@@ -216,8 +228,9 @@ needed. A fully custom transport can be injected with the
 |---|---|---|
 | `Connected` | `PeerId`, `TickRate` | Handshake accepted |
 | `RoomJoined` | `Room` | Room membership confirmed |
+| `JoinFailed` | `Room` (string) | Join never confirmed (room full or unreachable) |
 | `Redirected` | `Addr` (string) | Cluster redirect to new node |
-| `Disconnected` | `Reason` enum | Session ended (Stopped / Timeout / RedirectLoop) |
+| `Disconnected` | `Reason` enum | Session ended (Stopped / Timeout / RedirectLoop / TransportError) |
 | `Reconnecting` | `Attempt` (uint) | Reconnect attempt started |
 | `Game` | `GameEvent` | Room event (see below) |
 | `RttMicros` | `Micros` (ulong) | Heartbeat round-trip time |

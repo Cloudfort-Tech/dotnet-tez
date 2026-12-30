@@ -25,13 +25,30 @@ public sealed class TezWebSocketTransport : ITezTransport, ITezRepointableTransp
     const int ConnectTimeoutMs = 10_000;
     const int SendTimeoutMs = 5_000;
     const int RepointAckTimeoutMs = 3_000;
-    const int ContinuationTimeoutMs = 1_000;
+    const int MaxQueuedDatagrams = 4096;
+
+    /// <summary>
+    /// One dialed socket with its reader. Cancelling a pending ReceiveAsync
+    /// aborts a ClientWebSocket, so a background loop reads continuously and
+    /// <see cref="Receive"/> only waits on the queue it fills.
+    /// </summary>
+    sealed class Link(ClientWebSocket socket)
+    {
+        public readonly ClientWebSocket Socket = socket;
+        public readonly Queue<byte[]> Datagrams = new();
+        public bool Closed;
+        public Exception? Error;
+        public string? RepointAddr; // set while an ack is awaited
+        public bool? RepointOk;
+    }
 
     readonly string _url;
     readonly SemaphoreSlim _sendLock = new(1, 1);
-    readonly Queue<byte[]> _pending = new();
+    readonly object _gate = new(); // guards _link, its fields and _disposed
+    readonly CancellationTokenSource _dialCts = new();
 
-    ClientWebSocket? _ws;
+    Link? _link;
+    bool _disposed;
 
     /// <summary>Blocking-receive timeout used by <see cref="Receive"/>.</summary>
     public TimeSpan ReceiveTimeout { get; set; } = TimeSpan.FromMilliseconds(50);
@@ -54,9 +71,13 @@ public sealed class TezWebSocketTransport : ITezTransport, ITezRepointableTransp
     public void Open(string host, int port)
     {
         var ws = new ClientWebSocket();
+        // Notice a tunnel that died without a close (e.g. a network switch).
+        ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(10);
+        ws.Options.KeepAliveTimeout = TimeSpan.FromSeconds(10);
         try
         {
-            using var cts = new CancellationTokenSource(ConnectTimeoutMs);
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(_dialCts.Token);
+            cts.CancelAfter(ConnectTimeoutMs);
             ws.ConnectAsync(new Uri(_url), cts.Token).GetAwaiter().GetResult();
         }
         catch
@@ -64,129 +85,109 @@ public sealed class TezWebSocketTransport : ITezTransport, ITezRepointableTransp
             ws.Dispose();
             throw;
         }
-        var old = Interlocked.Exchange(ref _ws, ws);
-        old?.Dispose();
+
+        var link = new Link(ws);
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                ws.Dispose();
+                throw new ObjectDisposedException(nameof(TezWebSocketTransport));
+            }
+            _link?.Socket.Dispose();
+            _link = link;
+        }
+        _ = Task.Run(() => ReadLoop(link));
     }
 
     /// <summary>
-    /// Return the next datagram, or 0 on timeout. Interleaved TEXT control
-    /// frames are handled here and skipped without consuming the timeout
-    /// budget beyond their arrival.
+    /// Return the next datagram, or 0 on timeout. Throws
+    /// <see cref="WebSocketException"/> once the tunnel is closed, so the
+    /// client dials again.
     /// </summary>
     public int Receive(byte[] buffer)
     {
         var deadline = Environment.TickCount64 + (long)ReceiveTimeout.TotalMilliseconds;
-        while (true)
+        lock (_gate)
         {
-            lock (_pending)
+            while (true)
             {
-                if (_pending.Count > 0)
+                if (_link is { } link)
                 {
-                    var queued = _pending.Dequeue();
-                    var m = Math.Min(queued.Length, buffer.Length);
-                    Buffer.BlockCopy(queued, 0, buffer, 0, m);
-                    return m;
+                    if (link.Datagrams.TryDequeue(out var datagram))
+                    {
+                        datagram.CopyTo(buffer, 0);
+                        return datagram.Length;
+                    }
+                    if (link.Closed)
+                        throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely, link.Error);
                 }
+                var remaining = deadline - Environment.TickCount64;
+                if (remaining <= 0 || _disposed) return 0;
+                Monitor.Wait(_gate, (int)remaining);
             }
-
-            var remaining = deadline - Environment.TickCount64;
-            if (remaining <= 0) return 0;
-
-            var pkt = ReceivePacket((int)remaining);
-            if (pkt.Control != null)
-            {
-                // Late/unexpected control frame (e.g. a delayed repoint ack):
-                // record errors for diagnostics, otherwise ignore per contract.
-                if (TryReadAck(pkt.Control, out _, out var error)) LastRepointError = error;
-                continue;
-            }
-            if (pkt.Datagram == null) return 0;
-
-            var n = Math.Min(pkt.Datagram.Length, buffer.Length);
-            Buffer.BlockCopy(pkt.Datagram, 0, buffer, 0, n);
-            return n;
         }
     }
 
     /// <summary>Send one datagram as a single binary message. Thread-safe.</summary>
-    public void Send(byte[] data, int length)
-    {
-        var ws = _ws;
-        if (ws is null || ws.State != WebSocketState.Open) return;
-        _sendLock.Wait();
-        try
-        {
-            using var cts = new CancellationTokenSource(SendTimeoutMs);
-            ws.SendAsync(new ArraySegment<byte>(data, 0, length),
-                    WebSocketMessageType.Binary, endOfMessage: true, cts.Token)
-                .GetAwaiter().GetResult();
-        }
-        finally
-        {
-            _sendLock.Release();
-        }
-    }
+    public void Send(byte[] data, int length) =>
+        SendFrame(CurrentLink(), new ArraySegment<byte>(data, 0, length), WebSocketMessageType.Binary);
 
     /// <summary>
     /// Ask the bridge to re-point its UDP leg to <paramref name="addr"/>
     /// ("host:port") over the control channel, keeping the WebSocket up.
-    /// Waits for the matching ack; datagrams that arrive meanwhile are
-    /// queued for the next <see cref="Receive"/>. Returns false on nack
-    /// or timeout.
+    /// Waits for the ack; everything the old node sent before it is dropped.
+    /// Returns false on nack or timeout.
     /// </summary>
     public bool Repoint(string addr)
     {
-        var ws = _ws;
-        if (ws is null || ws.State != WebSocketState.Open) return false;
-
+        var link = CurrentLink();
+        lock (_gate)
+        {
+            link.RepointAddr = addr;
+            link.RepointOk = null;
+        }
         var json = JsonSerializer.Serialize(new Dictionary<string, string>
         {
             ["type"] = "tez:repoint",
             ["addr"] = addr,
         });
-        var frame = Encoding.UTF8.GetBytes(json);
-        _sendLock.Wait();
-        try
-        {
-            using var cts = new CancellationTokenSource(SendTimeoutMs);
-            ws.SendAsync(frame, WebSocketMessageType.Text, endOfMessage: true, cts.Token)
-                .GetAwaiter().GetResult();
-        }
-        finally
-        {
-            _sendLock.Release();
-        }
+        SendFrame(link, Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text);
 
         var deadline = Environment.TickCount64 + RepointAckTimeoutMs;
-        while (Environment.TickCount64 < deadline)
+        lock (_gate)
         {
-            var pkt = ReceivePacket(ContinuationTimeoutMs);
-            if (pkt.Datagram != null)
+            while (link.RepointOk == null && !link.Closed && !_disposed)
             {
-                lock (_pending) _pending.Enqueue(pkt.Datagram);
-                continue;
+                var remaining = deadline - Environment.TickCount64;
+                if (remaining <= 0) break;
+                Monitor.Wait(_gate, (int)remaining);
             }
-            if (pkt.Control == null) return false; // timeout or socket closed
-            if (TryReadAck(pkt.Control, out var ok, out var error))
-            {
-                LastRepointError = error;
-                return ok;
-            }
+            link.RepointAddr = null;
+            return link.RepointOk == true;
         }
-        return false;
     }
 
     /// <summary>Close the tunnel.</summary>
     public void Dispose()
     {
-        var ws = Interlocked.Exchange(ref _ws, null);
-        if (ws is null) return;
+        Link? link;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            link = _link;
+            _link = null;
+            Monitor.PulseAll(_gate);
+        }
+        _dialCts.Cancel();
+        if (link is null) return;
         try
         {
-            if (ws.State == WebSocketState.Open)
+            if (link.Socket.State == WebSocketState.Open)
             {
                 using var cts = new CancellationTokenSource(1000);
-                ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "client closed", cts.Token)
+                link.Socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "client closed", cts.Token)
                     .GetAwaiter().GetResult();
             }
         }
@@ -194,89 +195,120 @@ public sealed class TezWebSocketTransport : ITezTransport, ITezRepointableTransp
         {
             // Tearing down a possibly-faulted socket must not throw.
         }
-        ws.Dispose();
+        link.Socket.Dispose();
     }
 
     // ── Internals ───────────────────────────────────────────────────────
 
-    readonly struct Packet
+    Link CurrentLink()
     {
-        public byte[]? Datagram { get; }
-        public string? Control { get; }
-        public Packet(byte[]? datagram, string? control) { Datagram = datagram; Control = control; }
+        lock (_gate)
+            return _link ?? throw new ObjectDisposedException(nameof(TezWebSocketTransport), "The tunnel is not open.");
     }
 
-    /// <summary>
-    /// Read one complete WS message. Returns an empty packet on timeout or
-    /// when the socket is no longer usable. Oversized messages are dropped.
-    /// </summary>
-    Packet ReceivePacket(int timeoutMs)
+    void SendFrame(Link link, ArraySegment<byte> frame, WebSocketMessageType type)
     {
-        var ws = _ws;
-        if (ws is null || ws.State != WebSocketState.Open) return default;
-
-        var buf = new byte[MaxDatagram];
-        int total = 0;
-        WebSocketMessageType type = WebSocketMessageType.Binary;
-        var remaining = timeoutMs;
-
-        while (true)
+        _sendLock.Wait();
+        try
         {
-            using var cts = new CancellationTokenSource(remaining);
-            WebSocketReceiveResult res;
-            try
-            {
-                res = ws.ReceiveAsync(new ArraySegment<byte>(buf, total, buf.Length - total), cts.Token)
-                    .GetAwaiter().GetResult();
-            }
-            catch (OperationCanceledException)
-            {
-                if (total == 0) return default;
-                // Half a message arrived: finish it on a bounded continuation
-                // budget so a slow split never strands the read.
-                remaining = ContinuationTimeoutMs;
-                continue;
-            }
-            catch (WebSocketException)
-            {
-                return default;
-            }
-
-            if (res.MessageType == WebSocketMessageType.Close) return default;
-            if (total == 0) type = res.MessageType;
-            total += res.Count;
-            if (res.EndOfMessage) break;
-            if (total >= buf.Length) return default; // oversized frame: drop
-            remaining = ContinuationTimeoutMs;
+            using var cts = new CancellationTokenSource(SendTimeoutMs);
+            link.Socket.SendAsync(frame, type, endOfMessage: true, cts.Token).GetAwaiter().GetResult();
         }
-
-        if (type == WebSocketMessageType.Text)
-            return new Packet(null, Encoding.UTF8.GetString(buf, 0, total));
-
-        var datagram = new byte[total];
-        Buffer.BlockCopy(buf, 0, datagram, 0, total);
-        return new Packet(datagram, null);
+        catch (OperationCanceledException e)
+        {
+            throw new WebSocketException("Send timed out", e); // the socket is aborted now
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
     }
 
-    static bool TryReadAck(string json, out bool ok, out string? error)
+    async Task ReadLoop(Link link)
     {
+        var buf = new byte[MaxDatagram];
+        try
+        {
+            while (true)
+            {
+                int total = 0;
+                bool oversized = false;
+                ValueWebSocketReceiveResult res;
+                do
+                {
+                    // A full buffer with more to come: read the rest and drop it all.
+                    if (total == buf.Length) { oversized = true; total = 0; }
+                    res = await link.Socket.ReceiveAsync(buf.AsMemory(total), CancellationToken.None).ConfigureAwait(false);
+                    if (res.MessageType == WebSocketMessageType.Close) return;
+                    total += res.Count;
+                } while (!res.EndOfMessage);
+
+                if (oversized || total == 0) continue;
+                if (res.MessageType == WebSocketMessageType.Text)
+                    OnControl(link, Encoding.UTF8.GetString(buf, 0, total));
+                else
+                    OnDatagram(link, buf.AsSpan(0, total).ToArray());
+            }
+        }
+        catch (Exception e)
+        {
+            lock (_gate) link.Error = e;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                link.Closed = true;
+                Monitor.PulseAll(_gate);
+            }
+        }
+    }
+
+    void OnDatagram(Link link, byte[] datagram)
+    {
+        lock (_gate)
+        {
+            // Datagram semantics: a reader that stalls loses the oldest.
+            if (link.Datagrams.Count >= MaxQueuedDatagrams) link.Datagrams.Dequeue();
+            link.Datagrams.Enqueue(datagram);
+            Monitor.PulseAll(_gate);
+        }
+    }
+
+    void OnControl(Link link, string json)
+    {
+        if (!TryReadAck(json, out var addr, out var ok, out var error)) return;
+        lock (_gate)
+        {
+            LastRepointError = error;
+            if (link.RepointAddr == null || (addr != null && addr != link.RepointAddr)) return;
+            link.RepointOk = ok;
+            if (ok) link.Datagrams.Clear(); // leftovers of the old node
+            Monitor.PulseAll(_gate);
+        }
+    }
+
+    static bool TryReadAck(string json, out string? addr, out bool ok, out string? error)
+    {
+        addr = null;
         ok = false;
         error = null;
         try
         {
             using var doc = JsonDocument.Parse(json);
-            if (!doc.RootElement.TryGetProperty("type", out var type) ||
-                type.GetString() != "tez:repoint")
-                return false;
-            if (doc.RootElement.TryGetProperty("ok", out var okEl) && okEl.ValueKind == JsonValueKind.True)
-                ok = true;
-            if (doc.RootElement.TryGetProperty("error", out var errEl) && errEl.ValueKind == JsonValueKind.String)
-                error = errEl.GetString();
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || String(root, "type") != "tez:repoint") return false;
+            addr = String(root, "addr");
+            ok = root.TryGetProperty("ok", out var okEl) && okEl.ValueKind == JsonValueKind.True;
+            error = String(root, "error");
             return true;
         }
         catch (JsonException)
         {
             return false;
         }
+
+        static string? String(JsonElement obj, string name) =>
+            obj.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString() : null;
     }
 }
