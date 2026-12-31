@@ -20,6 +20,18 @@ public static class Protocol
     public const int HeaderLen = 8;
     public const int MaxPacket = 1200;
 
+    /// <summary>
+    /// Largest chat text in UTF-8 bytes. Bounded by the relayed form, whose
+    /// event header is larger than the one the sender writes.
+    /// </summary>
+    public const int MaxChatBytes = MaxPacket - HeaderLen - 11;
+
+    /// <summary>Largest custom payload that still fits the relayed event.</summary>
+    public const int MaxCustomBytes = MaxPacket - HeaderLen - 13;
+
+    /// <summary>Longest room name in UTF-8 bytes.</summary>
+    public const int MaxRoomNameBytes = MaxPacket - HeaderLen - 2;
+
     // Message type tags
     const byte T_HELLO = 0;
     const byte T_WELCOME = 1;

@@ -1,9 +1,10 @@
 # Tez — Realtime Multiplayer SDK for .NET
 
 Pure managed C# client for the Tez realtime engine (rooms, snapshots,
-reliable relay, structured data, channels). No native dependencies —
-works on any .NET runtime platform, including Unity (as a library),
-console peers, and MAUI/mobile apps.
+reliable relay, custom binary events). No native dependencies — runs on
+.NET 10 and later: servers, console peers, and MAUI desktop/mobile apps.
+Pub/sub channels are not part of this package, and Unity has
+[its own SDK](https://github.com/Cloudfort-Tech/unity-tez-realtime).
 
 ## Install
 
@@ -21,11 +22,13 @@ using TezSDK;
 var cfg = new TezConfig();
 var client = TezClient.Connect("tez.cloudfort.ir:9000", cfg, room: "arena-1");
 
-client.OnEvent = e => switch (e)
+client.OnEvent = e =>
 {
-    case ClientEvent.Connected c => Console.WriteLine($"peer {c.PeerId}"),
-    case ClientEvent.Game { Event: GameEvent.Joined j } => Console.WriteLine($"+{j.Peer}"),
-    _ => { }
+    switch (e)
+    {
+        case ClientEvent.Connected c: Console.WriteLine($"peer {c.PeerId}"); break;
+        case ClientEvent.Game { Event: GameEvent.Joined j }: Console.WriteLine($"+{j.Peer}"); break;
+    }
 };
 
 client.SendInput(vx: 2f, vy: 0f, facing: 0f);
@@ -63,6 +66,7 @@ the same protocol and honor the same tunnel contract.
 
 - `TezSDK/` — the library (`ITezTransport`, UDP + WebSocket transports,
   driver, wire codec, events)
+- `TezSDK.Tests/` — unit tests (`dotnet test TezSDK.Tests`)
 - `TezApp/` — sample MAUI app
 
 ## Security notes

@@ -17,6 +17,9 @@ public enum DisconnectReason : byte
     Stopped = 0,
     Timeout = 1,
     RedirectLoop = 2,
+
+    /// <summary>The socket or tunnel failed; the client keeps reconnecting.</summary>
+    TransportError = 3,
 }
 
 /// <summary>Why a player left a room.</summary>
@@ -41,6 +44,9 @@ public abstract record ClientEvent
 {
     public record Connected(PeerId PeerId, byte TickRate) : ClientEvent;
     public record RoomJoined(RoomId Room) : ClientEvent;
+
+    /// <summary>The server never confirmed the join (room full or unreachable).</summary>
+    public record JoinFailed(string Room) : ClientEvent;
     public record Redirected(string Addr) : ClientEvent;
     public record Disconnected(DisconnectReason Reason) : ClientEvent;
     public record Reconnecting(uint Attempt) : ClientEvent;

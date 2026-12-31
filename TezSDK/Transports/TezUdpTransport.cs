@@ -15,6 +15,7 @@ public sealed class TezUdpTransport : ITezTransport
     public TimeSpan ReceiveTimeout { get; set; } = TimeSpan.FromMilliseconds(50);
 
     UdpClient? _udp;
+    bool _disposed;
     readonly object _gate = new();
 
     /// <summary>Resolve <paramref name="host"/> and connect a fresh UDP socket.</summary>
@@ -24,12 +25,16 @@ public sealed class TezUdpTransport : ITezTransport
         if (addresses.Length == 0)
             throw new SocketException((int)SocketError.HostNotFound);
 
-        var udp = new UdpClient();
+        // The engine listens on IPv4 by default, while "localhost" and dual-stack
+        // names often resolve to IPv6 first.
+        var address = Array.Find(addresses, a => a.AddressFamily == AddressFamily.InterNetwork) ?? addresses[0];
+
+        var udp = new UdpClient(address.AddressFamily);
         udp.Client.ReceiveTimeout = (int)ReceiveTimeout.TotalMilliseconds;
         udp.Client.SendTimeout = 1000;
         try
         {
-            udp.Connect(new IPEndPoint(addresses[0], port));
+            udp.Connect(new IPEndPoint(address, port));
         }
         catch
         {
@@ -39,6 +44,11 @@ public sealed class TezUdpTransport : ITezTransport
 
         lock (_gate)
         {
+            if (_disposed)
+            {
+                udp.Dispose();
+                throw new ObjectDisposedException(nameof(TezUdpTransport));
+            }
             _udp?.Dispose();
             _udp = udp;
         }
@@ -64,7 +74,11 @@ public sealed class TezUdpTransport : ITezTransport
         }
         catch (SocketException e) when (
             e.SocketErrorCode == SocketError.TimedOut ||
-            e.SocketErrorCode == SocketError.WouldBlock)
+            e.SocketErrorCode == SocketError.WouldBlock ||
+            // ICMP "port unreachable" for an earlier send: the server is down
+            // for now. The socket stays good; the driver's timers handle it.
+            e.SocketErrorCode == SocketError.ConnectionReset ||
+            e.SocketErrorCode == SocketError.ConnectionRefused)
         {
             return 0;
         }
@@ -84,6 +98,7 @@ public sealed class TezUdpTransport : ITezTransport
     {
         lock (_gate)
         {
+            _disposed = true;
             _udp?.Dispose();
             _udp = null;
         }

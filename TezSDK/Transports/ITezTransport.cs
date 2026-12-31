@@ -7,8 +7,8 @@ namespace TezSDK.Transports;
 /// server-side TezBridge for environments that cannot open raw sockets.
 ///
 /// All members are called from the client's network thread only, except
-/// <see cref="Send"/> which may be called from any thread and must be
-/// safe to call concurrently with itself.
+/// <see cref="Send"/> and <see cref="IDisposable.Dispose"/>, which may be
+/// called from any thread and must be thread-safe.
 /// </summary>
 public interface ITezTransport : IDisposable
 {
@@ -19,7 +19,8 @@ public interface ITezTransport : IDisposable
     /// Receive one datagram into the buffer. Returns the number of bytes
     /// read, or 0 when nothing arrived within the transport's receive
     /// timeout (used to wake the network loop for periodic work). Throws
-    /// on fatal errors.
+    /// when the transport is no longer usable; the client then calls
+    /// <see cref="Open"/> again, with backoff.
     /// </summary>
     int Receive(byte[] buffer);
 
