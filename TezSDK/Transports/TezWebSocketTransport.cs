@@ -10,7 +10,7 @@ namespace TezSDK.Transports;
 /// TezBridge (maps <see cref="TezConfig.WsUrl"/>).
 ///
 /// Framing contract with the bridge:
-/// - one BINARY message = exactly one raw Tez datagram, unmodified (≤1400 B);
+/// - one BINARY message = exactly one raw Tez datagram, unmodified;
 /// - TEXT JSON frames are a control channel — to follow a RoomRedirect the
 ///   client sends <c>{"type":"tez:repoint","addr":"host:port"}</c> and the
 ///   bridge re-binds its UDP leg and answers
@@ -20,7 +20,7 @@ namespace TezSDK.Transports;
 public sealed class TezWebSocketTransport : ITezTransport, ITezRepointableTransport
 {
     /// <summary>Bridge contract cap: one datagram per binary message.</summary>
-    public const int MaxDatagram = 1400;
+    public const int MaxDatagram = 65507; // the engine's snapshots of large rooms exceed one MTU
 
     const int ConnectTimeoutMs = 10_000;
     const int SendTimeoutMs = 5_000;

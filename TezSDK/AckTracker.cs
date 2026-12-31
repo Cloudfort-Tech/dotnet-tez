@@ -61,6 +61,13 @@ public struct AckTracker
     public (uint Seq, uint Bitmask)? Ack() =>
         _mask != 0 ? (_highest, _mask) : null;
 
+    /// <summary>
+    /// The ack to send for a packet just received. One too old for the bitmask
+    /// is acked on its own, or the server would never see it acked.
+    /// </summary>
+    public (uint Seq, uint Bitmask)? Ack(uint received) =>
+        received < _highest && _highest - received >= AckWindow ? (received, 1) : Ack();
+
     /// <summary>Reset the tracker.</summary>
     public void Reset()
     {

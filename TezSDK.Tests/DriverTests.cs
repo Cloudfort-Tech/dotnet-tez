@@ -113,6 +113,63 @@ public class DriverTests
     }
 
     [Fact]
+    public void Repeated_Welcome_does_not_reopen_the_dedupe_window()
+    {
+        var d = Online();
+        var chat = Packet(Chat("hi"), 5);
+        d.Receive(chat);
+        d.Receive(Packet(new Msg.Welcome(new PeerId(7), 30)));
+        Assert.Empty(d.Receive(chat).Events);
+        d.Receive(Packet(new Msg.Welcome(new PeerId(8), 30)));
+        Assert.Single(d.Receive(chat).Events);
+    }
+
+    [Fact]
+    public void Session_of_a_late_Hello_is_taken_over_and_its_room_rejoined()
+    {
+        var d = Online(new TezConfig { Room = "a" });
+
+        // The JoinRoom sent after the first Welcome is still on its way.
+        var step = d.Receive(Packet(new Msg.Welcome(new PeerId(8), 30), 1));
+        Assert.Equal(new ClientEvent.Connected(new PeerId(8), 30), Assert.Single(step.Events));
+        Assert.DoesNotContain(Sent(step), m => m is Msg.JoinRoom);
+        d.Receive(Packet(new Msg.RoomJoined(new RoomId(1)), 2));
+        Assert.Equal(ClientPhase.Connected, d.Phase);
+
+        // It was already answered: the new session is in no room.
+        step = d.Receive(Packet(new Msg.Welcome(new PeerId(9), 30), 1));
+        Assert.Equal(new PeerId(9), d.PeerId);
+        Assert.Contains(Sent(step), m => m is Msg.JoinRoom);
+        Assert.Equal(ClientPhase.Joining, d.Phase);
+    }
+
+    [Fact]
+    public void Slow_links_wait_two_round_trips_before_resending()
+    {
+        var d = new Driver(new TezConfig { RetransmitInterval = Ms });
+        d.Connect();
+        d.Poll(); // Hello
+        Thread.Sleep(150);
+        d.Receive(Packet(new Msg.Welcome(new PeerId(7), 30)));
+        d.SendChat("hi");
+        Thread.Sleep(100);
+        Assert.DoesNotContain(Sent(d.Poll()), m => m is Msg.ChatMsg);
+        SpinWait.SpinUntil(() => Sent(d.Poll()).Any(m => m is Msg.ChatMsg), 2000);
+        Assert.True(d.Phase == ClientPhase.Connected);
+    }
+
+    [Fact]
+    public void Packet_too_old_for_the_bitmask_is_acked_on_its_own()
+    {
+        var t = new AckTracker();
+        t.Observe(40);
+        t.Observe(8);
+        Assert.Equal((8u, 1u), t.Ack(8));
+        t.Observe(9);
+        Assert.Equal((40u, 0x80000001u), t.Ack(9));
+    }
+
+    [Fact]
     public void Redirect_loop_stops_at_MaxRedirects()
     {
         var d = new Driver(new TezConfig { Room = "a", MaxRedirects = 4 });

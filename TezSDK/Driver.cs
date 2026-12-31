@@ -53,7 +53,7 @@ public class TezConfig
     /// <summary>Join attempts before <see cref="ClientEvent.JoinFailed"/> (the server silently rejects full rooms).</summary>
     public uint JoinAttempts { get; set; } = 3;
 
-    /// <summary>Resend interval for reliable messages the server has not acked.</summary>
+    /// <summary>Shortest resend delay for reliable messages the server has not acked; slow links wait two round trips.</summary>
     public TimeSpan RetransmitInterval { get; set; } = TimeSpan.FromMilliseconds(200);
 
     /// <summary>Resends per reliable message before it is dropped.</summary>
@@ -117,6 +117,8 @@ public class Driver
     string? _joinedRoomName;
     long _joinSentTicks; // 0 = no unanswered join
     uint _joinTries;
+    long _firstHelloTicks; // 0 = no unanswered Hello
+    long _resendRttTicks; // round trip that resends allow for; rises at once, falls slowly
 
     public Driver(TezConfig cfg)
     {
@@ -210,7 +212,7 @@ public class Driver
                 }
                 if (now >= _nextHelloTicks)
                 {
-                    step.Send.Add(EncodeMsg(new Protocol.Message.Hello(_cfg.Token), 0));
+                    step.Send.Add(Hello(now));
                     _nextHelloTicks = now + _cfg.HelloRetry.ToStopwatchTicks();
                 }
                 break;
@@ -234,7 +236,7 @@ public class Driver
             case ClientPhase.Reconnecting:
                 if (now >= _nextHelloTicks)
                 {
-                    step.Send.Add(EncodeMsg(new Protocol.Message.Hello(_cfg.Token), 0));
+                    step.Send.Add(Hello(now));
                     _attempt++;
                     step.Events.Add(new ClientEvent.Reconnecting(_attempt));
                     _nextHelloTicks = now + Backoff(_cfg.HelloRetry, _attempt, _cfg.ReconnectMax).ToStopwatchTicks();
@@ -254,8 +256,10 @@ public class Driver
         try { d = Protocol.Decode(buf); }
         catch { return step; }
 
-        // Welcome resets the reliable sequence space
-        if (d.Msg is Protocol.Message.Welcome)
+        // A new session restarts the reliable sequence space; a repeated
+        // Welcome for the current one does not.
+        bool online = _phase is ClientPhase.Joining or ClientPhase.Connected;
+        if (d.Msg is Protocol.Message.Welcome w && !(online && w.PeerId == _peerId))
         {
             _tracker = default;
         }
@@ -264,7 +268,7 @@ public class Driver
         if (d.Seq != 0)
         {
             fresh = _tracker.Observe(d.Seq);
-            if (_tracker.Ack() is var (seq, bitmask))
+            if (_tracker.Ack(d.Seq) is var (seq, bitmask))
             {
                 step.Send.Add(EncodeMsg(new Protocol.Message.AckMsg(seq, bitmask), 0));
             }
@@ -277,9 +281,16 @@ public class Driver
         {
             case Protocol.Message.Welcome { PeerId: var pid, TickRate: var tr }:
                 if (_phase == ClientPhase.Redirecting) break;
-                // A retried Hello is answered twice; the echo changes nothing.
-                if (_phase is ClientPhase.Joining or ClientPhase.Connected && pid == _peerId) break;
+                if (online)
+                {
+                    // A retried Hello is answered twice; the echo changes nothing.
+                    if (pid != _peerId) AdoptNewSession(pid, tr, step);
+                    break;
+                }
 
+                // Includes any lost Hello, so it can be far too long: capped until the first Pong.
+                if (_firstHelloTicks != 0)
+                    _resendRttTicks = Math.Min(_lastRecvTicks - _firstHelloTicks, Stopwatch.Frequency);
                 ResetSession();
                 _attempt = 0;
                 _peerId = pid;
@@ -360,7 +371,10 @@ public class Driver
 
             case Protocol.Message.PongMsg { Token: var token }:
                 var nowUs = (ulong)(Stopwatch.GetTimestamp() - _epochTicks).ToMicroseconds();
-                step.Events.Add(new ClientEvent.RttMicros(nowUs - token));
+                var rttUs = nowUs - token;
+                if (token <= nowUs)
+                    _resendRttTicks = Math.Max((long)(rttUs / 1e6 * Stopwatch.Frequency), _resendRttTicks * 7 / 10);
+                step.Events.Add(new ClientEvent.RttMicros(rttUs));
                 break;
         }
 
@@ -423,6 +437,28 @@ public class Driver
 
     // ── Internals ───────────────────────────────────────────────────────
 
+    byte[] Hello(long now)
+    {
+        if (_firstHelloTicks == 0) _firstHelloTicks = now;
+        return EncodeMsg(new Protocol.Message.Hello(_cfg.Token), 0);
+    }
+
+    /// <summary>
+    /// A retried Hello that reached the server late replaced our session: only
+    /// the newest peer id is alive, and it is in no room unless a JoinRoom is
+    /// still on its way.
+    /// </summary>
+    void AdoptNewSession(PeerId peer, byte tickRate, Step step)
+    {
+        _peerId = peer;
+        _tickRate = tickRate;
+        _joinedRoom = null;
+        _joinedRoomName = null;
+        ClearWorld();
+        step.Events.Add(new ClientEvent.Connected(peer, tickRate));
+        if (_joinSentTicks == 0 && _wantRoom != null) step.Send.Add(BeginJoin(_wantRoom));
+    }
+
     byte[] BeginJoin(string name)
     {
         _phase = ClientPhase.Joining;
@@ -451,10 +487,12 @@ public class Driver
 
     void PollRetransmits(long now, Step step)
     {
+        // Resending before the ack can be back only sends the message twice.
+        long delay = Math.Max(_cfg.RetransmitInterval.ToStopwatchTicks(), 2 * _resendRttTicks);
         List<uint>? expired = null;
         foreach (var (seq, pending) in _pending)
         {
-            if (now - pending.SentTicks < _cfg.RetransmitInterval.ToStopwatchTicks()) continue;
+            if (now - pending.SentTicks < delay) continue;
             if (pending.Retries >= _cfg.MaxRetransmits)
             {
                 (expired ??= []).Add(seq);
@@ -509,7 +547,7 @@ public class Driver
         _attempt++;
         step.Events.Add(new ClientEvent.Disconnected(reason));
         step.Events.Add(new ClientEvent.Reconnecting(_attempt));
-        step.Send.Add(EncodeMsg(new Protocol.Message.Hello(_cfg.Token), 0));
+        step.Send.Add(Hello(now));
         _nextHelloTicks = now + Backoff(_cfg.HelloRetry, _attempt, _cfg.ReconnectMax).ToStopwatchTicks();
     }
 
@@ -523,6 +561,7 @@ public class Driver
         _joinSentTicks = 0;
         ClearWorld();
         _nextPingTicks = 0;
+        _firstHelloTicks = 0;
     }
 
     /// <summary>

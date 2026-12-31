@@ -193,7 +193,7 @@ var client = TezClient.Connect("127.0.0.1:9000", cfg);
 | `MaxRedirects` | 4 | Max cluster redirect hops before a room is joined |
 | `JoinTimeout` | 5s | Wait for `RoomJoined` before asking again |
 | `JoinAttempts` | 3 | Join requests before `JoinFailed` |
-| `RetransmitInterval` | 200ms | Resend interval for unacked reliable messages |
+| `RetransmitInterval` | 200ms | Shortest resend delay for unacked reliable messages; slow links wait two round trips |
 | `MaxRetransmits` | 8 | Resends before a reliable message is dropped |
 | `Protocol` | `TezProtocol.Udp` | Realtime transport: raw UDP or WebSocket tunnel (see below) |
 | `WsUrl` | `wss://tez.cloudfort.ir/tez` | TezBridge tunnel endpoint when `Protocol` is `WebSocket` |

@@ -58,10 +58,18 @@ public class WebSocketTransportTests : IDisposable
     }
 
     [Fact]
+    public async Task Snapshot_of_a_large_room_arrives_whole()
+    {
+        var buf = new byte[TezWebSocketTransport.MaxDatagram];
+        await Send(new byte[3633]); // 64 players
+        Assert.Equal(3633, ReceiveSoon(buf));
+    }
+
+    [Fact]
     public async Task Oversized_message_is_dropped_whole()
     {
         var buf = new byte[TezWebSocketTransport.MaxDatagram];
-        await Send(new byte[3000]);
+        await Send(new byte[TezWebSocketTransport.MaxDatagram + 1]);
         await Send([9]);
         Assert.Equal(1, ReceiveSoon(buf));
         Assert.Equal(9, buf[0]);
