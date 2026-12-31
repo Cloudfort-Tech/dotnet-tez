@@ -8,7 +8,7 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <PackageId>Cloudfort.Tez</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Description>.NET client SDK for the Tez realtime engine (UDP or WebSocket tunnel)</Description>
     <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
     <Title>Cloudfort.Tez</Title>

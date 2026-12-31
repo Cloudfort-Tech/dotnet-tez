@@ -2,9 +2,9 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
-using TezSDK;
-using TezSDK.Transports;
-using Msg = TezSDK.Protocol.Message;
+using Cloudfort.Tez;
+using Cloudfort.Tez.Transports;
+using Msg = Cloudfort.Tez.Protocol.Message;
 
 namespace TezSDK.Tests;
 

@@ -19,7 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\TezSDK\TezSDK.csproj" />
+    <ProjectReference Include="..\TezSDK\Cloudfort.Tez.csproj" />
   </ItemGroup>
 
 </Project>

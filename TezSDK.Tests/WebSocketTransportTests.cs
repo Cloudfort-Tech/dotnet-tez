@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
-using TezSDK.Transports;
+using Cloudfort.Tez.Transports;
 
 namespace TezSDK.Tests;
 

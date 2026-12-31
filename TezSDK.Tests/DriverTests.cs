@@ -1,5 +1,5 @@
-using TezSDK;
-using Msg = TezSDK.Protocol.Message;
+using Cloudfort.Tez;
+using Msg = Cloudfort.Tez.Protocol.Message;
 
 namespace TezSDK.Tests;
 

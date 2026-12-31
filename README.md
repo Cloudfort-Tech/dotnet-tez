@@ -8,16 +8,16 @@ Pub/sub channels are not part of this package, and Unity has
 
 ## Install
 
-Available on NuGet as [`TezSDK`](https://www.nuget.org/packages/TezSDK):
+Available on NuGet as [`Cloudfort.Tez`](https://www.nuget.org/packages/Cloudfort.Tez):
 
 ```sh
-dotnet add package TezSDK
+dotnet add package Cloudfort.Tez
 ```
 
 ## Quick start
 
 ```csharp
-using TezSDK;
+using Cloudfort.Tez;
 
 var cfg = new TezConfig();
 var client = TezClient.Connect("tez.cloudfort.ir:9000", cfg, room: "arena-1");
