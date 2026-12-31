@@ -2,15 +2,16 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <RootNamespace>TezSDK</RootNamespace>
+    <RootNamespace>Cloudfort.Tez</RootNamespace>
+    <AssemblyName>Cloudfort.Tez</AssemblyName>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
-    <PackageId>TezSDK</PackageId>
+    <PackageId>Cloudfort.Tez</PackageId>
     <Version>0.1.0</Version>
     <Description>.NET client SDK for the Tez realtime engine (UDP or WebSocket tunnel)</Description>
     <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
-    <Title>TezSDK</Title>
+    <Title>Cloudfort.Tez</Title>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
 

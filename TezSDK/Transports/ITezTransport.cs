@@ -1,4 +1,4 @@
-namespace TezSDK.Transports;
+namespace Cloudfort.Tez.Transports;
 
 /// <summary>
 /// A datagram transport the Tez client can run over. The default

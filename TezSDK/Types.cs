@@ -1,4 +1,4 @@
-namespace TezSDK;
+namespace Cloudfort.Tez;
 
 /// <summary>Peer identity assigned by the server on handshake.</summary>
 public readonly record struct PeerId(uint Value)

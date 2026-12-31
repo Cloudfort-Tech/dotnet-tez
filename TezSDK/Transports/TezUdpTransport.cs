@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 
-namespace TezSDK.Transports;
+namespace Cloudfort.Tez.Transports;
 
 /// <summary>
 /// Plain UDP transport over <see cref="UdpClient"/> — the native path,

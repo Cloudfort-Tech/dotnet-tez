@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 
-namespace TezSDK;
+namespace Cloudfort.Tez;
 
 /// <summary>
 /// Tez wire protocol v2: fixed 8-byte header followed by a binary payload.

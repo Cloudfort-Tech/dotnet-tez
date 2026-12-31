@@ -2,7 +2,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 
-namespace TezSDK.Transports;
+namespace Cloudfort.Tez.Transports;
 
 /// <summary>
 /// WebSocket tunnel transport over <see cref="ClientWebSocket"/> — the

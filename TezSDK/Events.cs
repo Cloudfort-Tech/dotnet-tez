@@ -1,4 +1,4 @@
-namespace TezSDK;
+namespace Cloudfort.Tez;
 
 /// <summary>Connection phase of the client.</summary>
 public enum ClientPhase : byte

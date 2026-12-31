@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace TezSDK;
+namespace Cloudfort.Tez;
 
 /// <summary>Datagram wire protocol the client transport runs over.</summary>
 public enum TezProtocol

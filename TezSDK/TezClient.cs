@@ -1,9 +1,9 @@
 using System.Collections.Concurrent;
 using System.Net.Sockets;
 using System.Net.WebSockets;
-using TezSDK.Transports;
+using Cloudfort.Tez.Transports;
 
-namespace TezSDK;
+namespace Cloudfort.Tez;
 
 /// <summary>
 /// High-level Tez client over a pluggable <see cref="ITezTransport"/>
@@ -310,7 +310,7 @@ public sealed class TezClient : IDisposable
             }
             catch (Exception ex) when (ex is SocketException or WebSocketException or InvalidOperationException)
             {
-                OnLog?.Invoke($"[TezSDK] Send error: {ex.Message}");
+                OnLog?.Invoke($"[Cloudfort.Tez] Send error: {ex.Message}");
             }
             catch (ObjectDisposedException)
             {

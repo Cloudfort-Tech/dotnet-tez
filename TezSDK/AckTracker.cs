@@ -1,4 +1,4 @@
-namespace TezSDK;
+namespace Cloudfort.Tez;
 
 /// <summary>
 /// Client-side tracker for reliable server-to-peer packets. Accumulates what

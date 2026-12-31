@@ -1,5 +1,5 @@
 ﻿using System.Collections.ObjectModel;
-using TezSDK;
+using Cloudfort.Tez;
 
 namespace TezApp
 {
@@ -99,7 +99,8 @@ namespace TezApp
 
             try
             {
-                _client = TezClient.Connect(addr, room: string.IsNullOrEmpty(room) ? null : room);
+                // Server runs with TEZ_AUTH_KEY, so a signed handshake token is mandatory.
+                _client = TezClient.Connect(addr, room: string.IsNullOrEmpty(room) ? null : room, token: DevToken.Mint());
                 _client.OnEvent = OnTezEvent;
 
                 Log($"Connecting to {addr}...");

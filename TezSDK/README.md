@@ -1,4 +1,4 @@
-# TezSDK
+# Cloudfort.Tez
 
 .NET client SDK for the [Tez](https://cloudfort.ir/services/tez) realtime engine over UDP or a WebSocket tunnel. Pure managed C# — no native dependencies, no FFI. Works on .NET 10+ across Windows, macOS, Linux, iOS, Android, and any platform supporting .NET.
 
@@ -18,15 +18,15 @@
 From NuGet:
 
 ```sh
-dotnet add package TezSDK
+dotnet add package Cloudfort.Tez
 ```
 
-(or reference the sources: `<ProjectReference Include="..\TezSDK\TezSDK.csproj" />`)
+(or reference the sources: `<ProjectReference Include="..\TezSDK\Cloudfort.Tez.csproj" />`)
 
 ### 2. Connect to a server
 
 ```csharp
-using TezSDK;
+using Cloudfort.Tez;
 
 // Connect and auto-join a room
 var client = TezClient.Connect("127.0.0.1:9000", room: "lobby");
