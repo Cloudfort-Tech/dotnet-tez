@@ -3,3 +3,4 @@ obj/
 nupkgs/
 *.user
 nupkg/
+.vs/
